@@ -24,7 +24,8 @@ import "strings"
 // Only PostgreSQL implements it today. Other dialects are unchanged.
 type BoundLiteralWriter interface {
 	// WriteTypedParamPlaceholder writes a placeholder typed as celTypeName, one of
-	// "int", "uint" or "double".
+	// "int", "uint" or "double". The converter passes "uint" only for a value above
+	// math.MaxInt64; a smaller uint is passed as "int".
 	WriteTypedParamPlaceholder(w *strings.Builder, paramIndex int, celTypeName string)
 
 	// WriteRegexMatchParam writes a regex match of the target against the

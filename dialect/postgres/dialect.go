@@ -81,8 +81,8 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 }
 
 // WriteTypedParamPlaceholder writes a placeholder with a cast, $1::BIGINT, so
-// PostgreSQL never has to infer its type from the context. A uint is NUMERIC,
-// since it may exceed BIGINT.
+// PostgreSQL never has to infer its type from the context. A uint, which the
+// converter passes only above MaxInt64, is NUMERIC.
 func (d *Dialect) WriteTypedParamPlaceholder(w *strings.Builder, paramIndex int, celTypeName string) {
 	d.WriteParamPlaceholder(w, paramIndex)
 	w.WriteString("::")

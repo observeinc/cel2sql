@@ -2381,13 +2381,23 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 		}
 	case *exprpb.Constant_Uint64Value:
 		if con.parameterize {
-			con.writeNumericParam(c.GetUint64Value(), "uint")
+			// A uint that fits in BIGINT is cast to it, so a bigint column
+			// compared with it keeps its index; only a larger one is NUMERIC.
+			u := c.GetUint64Value()
+			if u <= math.MaxInt64 {
+				con.writeNumericParam(u, "int")
+			} else {
+				con.writeNumericParam(u, "uint")
+			}
 		} else {
 			ui := strconv.FormatUint(c.GetUint64Value(), 10)
 			con.str.WriteString(ui)
 		}
 	case *exprpb.Constant_DoubleValue:
 		if con.parameterize {
+			// Cast to DOUBLE PRECISION: an untyped placeholder has no type in
+			// CASE branches or ARRAY[...], so the cast is needed there. It also
+			// makes a comparison with a NUMERIC column run as double precision.
 			con.writeNumericParam(c.GetDoubleValue(), "double")
 		} else {
 			d := strconv.FormatFloat(c.GetDoubleValue(), 'g', -1, 64)

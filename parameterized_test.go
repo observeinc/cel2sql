@@ -667,3 +667,54 @@ func TestConvertParameterized_ListLiteralMembership(t *testing.T) {
 		})
 	}
 }
+
+// TestConvertParameterized_TypedAndBoundNumbering pins the placeholder order and
+// values when typed numeric placeholders and bound patterns share a start index,
+// and that a uint is BIGINT unless it exceeds int64.
+func TestConvertParameterized_TypedAndBoundNumbering(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("l", cel.ListType(cel.IntType)),
+		cel.Variable("name", cel.StringType),
+		cel.Variable("id", cel.IntType),
+		cel.Variable("u", cel.UintType),
+	)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name       string
+		expr       string
+		opts       []cel2sql.ConvertOption
+		wantSQL    string
+		wantParams []any
+	}{
+		{
+			name:       "start index with typed and bound placeholders",
+			expr:       `l.size()>1 && name.startsWith("a") && id==1`,
+			opts:       []cel2sql.ConvertOption{cel2sql.WithParamStartIndex(3)},
+			wantSQL:    `COALESCE(ARRAY_LENGTH(l, 1), 0) > $3::BIGINT AND name LIKE $4 ESCAPE E'\\' AND id = $5::BIGINT`,
+			wantParams: []any{int64(1), "a%", int64(1)},
+		},
+		{
+			name:       "uint within int64 is BIGINT",
+			expr:       `u == 5u`,
+			wantSQL:    "u = $1::BIGINT",
+			wantParams: []any{uint64(5)},
+		},
+		{
+			name:       "uint above int64 is NUMERIC",
+			expr:       `u == 18446744073709551615u`,
+			wantSQL:    "u = $1::NUMERIC",
+			wantParams: []any{uint64(18446744073709551615)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, issues := env.Compile(tt.expr)
+			require.NoError(t, issues.Err())
+			res, err := cel2sql.ConvertParameterized(ast, tt.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSQL, res.SQL)
+			assert.Equal(t, tt.wantParams, res.Parameters)
+		})
+	}
+}
