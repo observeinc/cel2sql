@@ -59,21 +59,21 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "simple integer equality",
 			celExpr:        `age == 18`,
-			wantSQL:        "age = $1",
+			wantSQL:        "age = $1::BIGINT",
 			wantParamCount: 1,
 			wantParams:     []any{int64(18)},
 		},
 		{
 			name:           "integer comparison",
 			celExpr:        `age > 21 && age < 65`,
-			wantSQL:        "age > $1 AND age < $2",
+			wantSQL:        "age > $1::BIGINT AND age < $2::BIGINT",
 			wantParamCount: 2,
 			wantParams:     []any{int64(21), int64(65)},
 		},
 		{
 			name:           "negative integer",
 			celExpr:        `age == -5`,
-			wantSQL:        "age = $1",
+			wantSQL:        "age = $1::BIGINT",
 			wantParamCount: 1,
 			wantParams:     []any{int64(-5)},
 		},
@@ -82,14 +82,14 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "simple double equality",
 			celExpr:        `salary == 50000.50`,
-			wantSQL:        "salary = $1",
+			wantSQL:        "salary = $1::DOUBLE PRECISION",
 			wantParamCount: 1,
 			wantParams:     []any{50000.50},
 		},
 		{
 			name:           "double comparison",
 			celExpr:        `salary >= 30000.0 && salary <= 100000.0`,
-			wantSQL:        "salary >= $1 AND salary <= $2",
+			wantSQL:        "salary >= $1::DOUBLE PRECISION AND salary <= $2::DOUBLE PRECISION",
 			wantParamCount: 2,
 			wantParams:     []any{30000.0, 100000.0},
 		},
@@ -112,7 +112,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "mixed bool constants and params",
 			celExpr:        `active == true && age == 18`,
-			wantSQL:        "active IS TRUE AND age = $1",
+			wantSQL:        "active IS TRUE AND age = $1::BIGINT",
 			wantParamCount: 1,
 			wantParams:     []any{int64(18)},
 		},
@@ -130,21 +130,21 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "complex AND expression",
 			celExpr:        `name == "John" && age >= 18 && salary > 50000.0`,
-			wantSQL:        "name = $1 AND age >= $2 AND salary > $3",
+			wantSQL:        "name = $1 AND age >= $2::BIGINT AND salary > $3::DOUBLE PRECISION",
 			wantParamCount: 3,
 			wantParams:     []any{"John", int64(18), 50000.0},
 		},
 		{
 			name:           "complex OR expression",
 			celExpr:        `name == "John" || name == "Jane" || age == 25`,
-			wantSQL:        "name = $1 OR name = $2 OR age = $3",
+			wantSQL:        "name = $1 OR name = $2 OR age = $3::BIGINT",
 			wantParamCount: 3,
 			wantParams:     []any{"John", "Jane", int64(25)},
 		},
 		{
 			name:           "nested parentheses with params",
 			celExpr:        `(name == "John" && age == 18) || (name == "Jane" && age == 21)`,
-			wantSQL:        "name = $1 AND age = $2 OR name = $3 AND age = $4",
+			wantSQL:        "name = $1 AND age = $2::BIGINT OR name = $3 AND age = $4::BIGINT",
 			wantParamCount: 4,
 			wantParams:     []any{"John", int64(18), "Jane", int64(21)},
 		},
@@ -153,7 +153,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "parameter ordering matches placeholders",
 			celExpr:        `name == "First" && age == 1 && salary == 100.0 && name != "Second"`,
-			wantSQL:        "name = $1 AND age = $2 AND salary = $3 AND name != $4",
+			wantSQL:        "name = $1 AND age = $2::BIGINT AND salary = $3::DOUBLE PRECISION AND name != $4",
 			wantParamCount: 4,
 			wantParams:     []any{"First", int64(1), 100.0, "Second"},
 		},
@@ -168,20 +168,27 @@ func TestConvertParameterized(t *testing.T) {
 		},
 
 		// String operations with parameters
-		// Note: LIKE patterns are currently optimized inline for constant strings
+		// A LIKE pattern is bound, escaped for LIKE but not quoted
 		{
 			name:           "startsWith with parameter",
 			celExpr:        `name.startsWith("Jo")`,
-			wantSQL:        "name LIKE 'Jo%' ESCAPE E'\\\\'",
-			wantParamCount: 0,
-			wantParams:     nil,
+			wantSQL:        "name LIKE $1 ESCAPE E'\\\\'",
+			wantParamCount: 1,
+			wantParams:     []any{"Jo%"},
 		},
 		{
 			name:           "endsWith with parameter",
 			celExpr:        `name.endsWith("hn")`,
-			wantSQL:        "name LIKE '%hn' ESCAPE E'\\\\'",
-			wantParamCount: 0,
-			wantParams:     nil,
+			wantSQL:        "name LIKE $1 ESCAPE E'\\\\'",
+			wantParamCount: 1,
+			wantParams:     []any{"%hn"},
+		},
+		{
+			name:           "startsWith escapes LIKE characters and keeps quotes",
+			celExpr:        `name.startsWith("a%_\\'b")`,
+			wantSQL:        "name LIKE $1 ESCAPE E'\\\\'",
+			wantParamCount: 1,
+			wantParams:     []any{`a\%\_\\'b%`},
 		},
 		{
 			name:           "contains with parameter",
@@ -195,7 +202,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "IN with array literal",
 			celExpr:        `age in [18, 21, 25]`,
-			wantSQL:        "age IN ($1, $2, $3)",
+			wantSQL:        "age IN ($1::BIGINT, $2::BIGINT, $3::BIGINT)",
 			wantParamCount: 3,
 			wantParams:     []any{int64(18), int64(21), int64(25)},
 		},
@@ -211,7 +218,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "ternary with parameters",
 			celExpr:        `age > 18 ? "adult" : "minor"`,
-			wantSQL:        "CASE WHEN age > $1 THEN $2 ELSE $3 END",
+			wantSQL:        "CASE WHEN age > $1::BIGINT THEN $2 ELSE $3 END",
 			wantParamCount: 3,
 			wantParams:     []any{int64(18), "adult", "minor"},
 		},
@@ -344,28 +351,28 @@ func TestConvertParameterized_Comprehensions(t *testing.T) {
 		{
 			name:           "all() with parameterized predicate",
 			celExpr:        `scores.all(x, x > 50)`,
-			wantSQL:        "NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE NOT (x > $1))",
+			wantSQL:        "NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE NOT (x > $1::BIGINT))",
 			wantParamCount: 1,
 			wantParams:     []any{int64(50)},
 		},
 		{
 			name:           "exists() with parameterized predicate",
 			celExpr:        `scores.exists(x, x == 100)`,
-			wantSQL:        "EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE x = $1)",
+			wantSQL:        "EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE x = $1::BIGINT)",
 			wantParamCount: 1,
 			wantParams:     []any{int64(100)},
 		},
 		{
 			name:           "exists_one() with parameterized predicate",
 			celExpr:        `scores.exists_one(x, x == 42)`,
-			wantSQL:        "(SELECT COUNT(*) FROM UNNEST(scores) AS x WHERE x = $1) = 1",
+			wantSQL:        "(SELECT COUNT(*) FROM UNNEST(scores) AS x WHERE x = $1::BIGINT) = 1",
 			wantParamCount: 1,
 			wantParams:     []any{int64(42)},
 		},
 		{
 			name:           "map() with parameterized transform",
 			celExpr:        `scores.map(x, x + 10).exists(y, y == 110)`,
-			wantSQL:        "EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x + $1 FROM UNNEST(scores) AS x)) AS y WHERE y = $2)",
+			wantSQL:        "EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x + $1::BIGINT FROM UNNEST(scores) AS x)) AS y WHERE y = $2::BIGINT)",
 			wantParamCount: 2,
 			wantParams:     []any{int64(10), int64(110)},
 		},
@@ -411,13 +418,13 @@ func TestConvertParameterized_RegexPatterns(t *testing.T) {
 		{
 			name:           "matches with simple pattern",
 			celExpr:        `email.matches(r"[a-z]+@[a-z]+\.[a-z]+")`,
-			wantParamCount: 0, // Regex patterns are inline, not parameterized
+			wantParamCount: 1, // The converted pattern is bound
 			containsRegex:  true,
 		},
 		{
 			name:           "matches with case-insensitive pattern",
 			celExpr:        `phone.matches(r"(?i)^\d{3}-\d{3}-\d{4}$")`,
-			wantParamCount: 0,
+			wantParamCount: 1,
 			containsRegex:  true,
 		},
 	}
@@ -627,26 +634,77 @@ func TestConvertParameterized_ListLiteralMembership(t *testing.T) {
 			name:       "numbering continues from the start index",
 			expr:       `name == "x" && id in [1, 2] && ratio > 0.1 && "y" in [name, "z"]`,
 			opts:       []cel2sql.ConvertOption{cel2sql.WithParamStartIndex(3)},
-			wantSQL:    "name = $3 AND id IN ($4, $5) AND ratio > $6 AND $7 IN (name, $8)",
+			wantSQL:    "name = $3 AND id IN ($4::BIGINT, $5::BIGINT) AND ratio > $6::DOUBLE PRECISION AND $7 IN (name, $8)",
 			wantParams: []any{"x", int64(1), int64(2), 0.1, "y", "z"},
 		},
 		{
 			name:       "comparison on the left",
 			expr:       `(id == 1) in [true, false]`,
-			wantSQL:    "(id = $1) IN (TRUE, FALSE)",
+			wantSQL:    "(id = $1::BIGINT) IN (TRUE, FALSE)",
 			wantParams: []any{int64(1)},
 		},
 		{
 			name:       "startsWith on the left",
 			expr:       `name.startsWith("a") in [true]`,
-			wantSQL:    `(name LIKE 'a%' ESCAPE E'\\') IN (TRUE)`,
-			wantParams: nil,
+			wantSQL:    `(name LIKE $1 ESCAPE E'\\') IN (TRUE)`,
+			wantParams: []any{"a%"},
 		},
 		{
 			name:       "plain column on the left is not wrapped",
 			expr:       `id in [1]`,
-			wantSQL:    "id IN ($1)",
+			wantSQL:    "id IN ($1::BIGINT)",
 			wantParams: []any{int64(1)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, issues := env.Compile(tt.expr)
+			require.NoError(t, issues.Err())
+			res, err := cel2sql.ConvertParameterized(ast, tt.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSQL, res.SQL)
+			assert.Equal(t, tt.wantParams, res.Parameters)
+		})
+	}
+}
+
+// TestConvertParameterized_TypedAndBoundNumbering pins the placeholder order and
+// values when typed numeric placeholders and bound patterns share a start index,
+// and that a uint is BIGINT unless it exceeds int64.
+func TestConvertParameterized_TypedAndBoundNumbering(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("l", cel.ListType(cel.IntType)),
+		cel.Variable("name", cel.StringType),
+		cel.Variable("id", cel.IntType),
+		cel.Variable("u", cel.UintType),
+	)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name       string
+		expr       string
+		opts       []cel2sql.ConvertOption
+		wantSQL    string
+		wantParams []any
+	}{
+		{
+			name:       "start index with typed and bound placeholders",
+			expr:       `l.size()>1 && name.startsWith("a") && id==1`,
+			opts:       []cel2sql.ConvertOption{cel2sql.WithParamStartIndex(3)},
+			wantSQL:    `COALESCE(ARRAY_LENGTH(l, 1), 0) > $3::BIGINT AND name LIKE $4 ESCAPE E'\\' AND id = $5::BIGINT`,
+			wantParams: []any{int64(1), "a%", int64(1)},
+		},
+		{
+			name:       "uint within int64 is BIGINT",
+			expr:       `u == 5u`,
+			wantSQL:    "u = $1::BIGINT",
+			wantParams: []any{uint64(5)},
+		},
+		{
+			name:       "uint above int64 is NUMERIC",
+			expr:       `u == 18446744073709551615u`,
+			wantSQL:    "u = $1::NUMERIC",
+			wantParams: []any{uint64(18446744073709551615)},
 		},
 	}
 	for _, tt := range tests {

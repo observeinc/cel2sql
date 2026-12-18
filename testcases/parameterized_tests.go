@@ -44,7 +44,7 @@ func ParameterizedTests() []ParameterizedTestCase {
 			CELExpr:  `age == 18`,
 			Category: CategoryParameterized,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "age = $1",
+				dialect.PostgreSQL: "age = $1::BIGINT",
 				dialect.SQLite:     "age = ?",
 				dialect.DuckDB:     "age = $1",
 				dialect.BigQuery:   "age = @p1",
@@ -61,7 +61,7 @@ func ParameterizedTests() []ParameterizedTestCase {
 			CELExpr:  `age > 21 && age < 65`,
 			Category: CategoryParameterized,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "age > $1 AND age < $2",
+				dialect.PostgreSQL: "age > $1::BIGINT AND age < $2::BIGINT",
 				dialect.SQLite:     "age > ? AND age < ?",
 				dialect.DuckDB:     "age > $1 AND age < $2",
 				dialect.BigQuery:   "age > @p1 AND age < @p2",
@@ -78,7 +78,7 @@ func ParameterizedTests() []ParameterizedTestCase {
 			CELExpr:  `salary == 50000.50`,
 			Category: CategoryParameterized,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "salary = $1",
+				dialect.PostgreSQL: "salary = $1::DOUBLE PRECISION",
 				dialect.SQLite:     "salary = ?",
 				dialect.DuckDB:     "salary = $1",
 				dialect.BigQuery:   "salary = @p1",

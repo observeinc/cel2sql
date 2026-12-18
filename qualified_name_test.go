@@ -44,12 +44,12 @@ func TestQualifiedNameColumnAliases(t *testing.T) {
 		{
 			name:    "qualified name resolves to its column",
 			expr:    `owner.id == 7`,
-			wantSQL: `tbl_owner_id = $1`,
+			wantSQL: `tbl_owner_id = $1::BIGINT`,
 		},
 		{
 			name:    "several qualified names sharing a prefix",
 			expr:    `parent.id == 1 && parent.name == "Alice"`,
-			wantSQL: `tbl_parent_id = $1 AND tbl_parent_name = $2`,
+			wantSQL: `tbl_parent_id = $1::BIGINT AND tbl_parent_name = $2`,
 		},
 		{
 			name:    "deeper qualified name",
@@ -59,7 +59,7 @@ func TestQualifiedNameColumnAliases(t *testing.T) {
 		{
 			name:    "mixed with an unqualified name",
 			expr:    `name == "Alice" || owner.id == 3`,
-			wantSQL: `tbl_name = $1 OR tbl_owner_id = $2`,
+			wantSQL: `tbl_name = $1 OR tbl_owner_id = $2::BIGINT`,
 		},
 		{
 			// The literal is a constant, never a selection, so it cannot be mistaken
@@ -76,7 +76,7 @@ func TestQualifiedNameColumnAliases(t *testing.T) {
 		{
 			name:    "qualified name inside a function call",
 			expr:    `name.matches("A") && owner.id == 7`,
-			wantSQL: `tbl_name ~ 'A' AND tbl_owner_id = $1`,
+			wantSQL: `tbl_name ~ $1 AND tbl_owner_id = $2::BIGINT`,
 		},
 	}
 
@@ -122,5 +122,5 @@ func TestQualifiedNameColumnAliases_UndeclaredPrefixUnchanged(t *testing.T) {
 
 	result, err := cel2sql.ConvertParameterized(ast, cel2sql.WithColumnAliases(qualifiedAliases))
 	require.NoError(t, err)
-	assert.Equal(t, `owner.id = $1`, result.SQL)
+	assert.Equal(t, `owner.id = $1::BIGINT`, result.SQL)
 }

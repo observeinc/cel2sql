@@ -24,6 +24,7 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 var _ dialect.JSONContainerWriter = (*Dialect)(nil)
+var _ dialect.BoundLiteralWriter = (*Dialect)(nil)
 
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.PostgreSQL }
@@ -77,6 +78,32 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	w.WriteString(escaped)
 	w.WriteString("'")
 	return nil
+}
+
+// WriteTypedParamPlaceholder writes a placeholder with a cast, $1::BIGINT, so
+// PostgreSQL never has to infer its type from the context. A uint, which the
+// converter passes only above MaxInt64, is NUMERIC.
+func (d *Dialect) WriteTypedParamPlaceholder(w *strings.Builder, paramIndex int, celTypeName string) {
+	d.WriteParamPlaceholder(w, paramIndex)
+	w.WriteString("::")
+	if celTypeName == "uint" {
+		w.WriteString("NUMERIC")
+		return
+	}
+	d.WriteTypeName(w, celTypeName)
+}
+
+// WriteRegexMatchParam writes a regex match against a bound pattern, using ~ or ~*.
+func (d *Dialect) WriteRegexMatchParam(w *strings.Builder, writeTarget, writePattern func() error, caseInsensitive bool) error {
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	if caseInsensitive {
+		w.WriteString(" ~* ")
+	} else {
+		w.WriteString(" ~ ")
+	}
+	return writePattern()
 }
 
 // WriteLikeEscape writes the PostgreSQL LIKE escape clause.
