@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/ext"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,6 +56,14 @@ var boundLiteralExprs = []string{
 	// A uint within int64 is bound as BIGINT, a larger one as NUMERIC text.
 	`uint(id) == 3u`,
 	`uint(id) < 18446744073709551615u`,
+	// A computed index or length reaches a function that takes integer.
+	`name.substring(name.lastIndexOf("/") + 1)`,
+	`name.substring(size(name) - 3)`,
+	`name.substring(1, size(name) - 1)`,
+	`name.charAt(size(name) - 1)`,
+	`name.charAt(size(name) - 1) == "c"`,
+	`name.indexOf("b", size(name) - 2)`,
+	`name.substring(size(name) - 2, size(name))`,
 	// LIKE patterns: wildcards, the escape character and a quote are literal.
 	`name.startsWith("50%")`,
 	`name.startsWith("a_")`,
@@ -121,6 +130,7 @@ func TestBoundLiterals_PostgreSQL(t *testing.T) {
 	}
 
 	env, err := cel.NewEnv(
+		ext.Strings(),
 		cel.Variable("id", cel.IntType),
 		cel.Variable("name", cel.StringType),
 		cel.Variable("ratio", cel.DoubleType),

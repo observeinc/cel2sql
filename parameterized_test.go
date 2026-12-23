@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/ext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -673,6 +674,7 @@ func TestConvertParameterized_ListLiteralMembership(t *testing.T) {
 // and that a uint is BIGINT unless it exceeds int64.
 func TestConvertParameterized_TypedAndBoundNumbering(t *testing.T) {
 	env, err := cel.NewEnv(
+		ext.Strings(),
 		cel.Variable("l", cel.ListType(cel.IntType)),
 		cel.Variable("name", cel.StringType),
 		cel.Variable("id", cel.IntType),
@@ -693,6 +695,18 @@ func TestConvertParameterized_TypedAndBoundNumbering(t *testing.T) {
 			opts:       []cel2sql.ConvertOption{cel2sql.WithParamStartIndex(3)},
 			wantSQL:    `COALESCE(ARRAY_LENGTH(l, 1), 0) > $3::BIGINT AND name LIKE $4 ESCAPE E'\\' AND id = $5::BIGINT`,
 			wantParams: []any{int64(1), "a%", int64(1)},
+		},
+		{
+			name:       "computed substring start is cast to INTEGER",
+			expr:       `name.substring(size(name) - 3)`,
+			wantSQL:    "SUBSTRING(name, (LENGTH(name) - $1::BIGINT)::INTEGER + 1)",
+			wantParams: []any{int64(3)},
+		},
+		{
+			name:       "computed charAt index is cast to INTEGER",
+			expr:       `name.charAt(size(name) - 1)`,
+			wantSQL:    "SUBSTRING(name, (LENGTH(name) - $1::BIGINT)::INTEGER + 1, 1)",
+			wantParams: []any{int64(1)},
 		},
 		{
 			name:       "uint within int64 is BIGINT",

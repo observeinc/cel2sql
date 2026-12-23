@@ -1247,7 +1247,7 @@ func (con *converter) callCharAt(target *exprpb.Expr, args []*exprpb.Expr) error
 		con.str.WriteString(strconv.FormatInt(idx+1, 10))
 	} else {
 		// For dynamic index, add 1 at runtime
-		if err := con.visit(indexExpr); err != nil {
+		if err := con.writeIntegerArg(func() error { return con.visit(indexExpr) }); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
@@ -1306,7 +1306,7 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 			offset := constExpr.GetInt64Value()
 			con.str.WriteString(strconv.FormatInt(offset+1, 10))
 		} else {
-			if err := con.visit(offsetExpr); err != nil {
+			if err := con.writeIntegerArg(func() error { return con.visit(offsetExpr) }); err != nil {
 				return err
 			}
 			con.str.WriteString(" + 1")
@@ -1325,7 +1325,7 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 			offset := constExpr.GetInt64Value()
 			con.str.WriteString(strconv.FormatInt(offset+1, 10))
 		} else {
-			if err := con.visit(offsetExpr); err != nil {
+			if err := con.writeIntegerArg(func() error { return con.visit(offsetExpr) }); err != nil {
 				return err
 			}
 			con.str.WriteString(" + 1")
@@ -1463,7 +1463,7 @@ func (con *converter) callSubstring(target *exprpb.Expr, args []*exprpb.Expr) er
 		start := constExpr.GetInt64Value()
 		con.str.WriteString(strconv.FormatInt(start+1, 10))
 	} else {
-		if err := con.visit(startExpr); err != nil {
+		if err := con.writeIntegerArg(func() error { return con.visit(startExpr) }); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
@@ -1481,23 +1481,33 @@ func (con *converter) callSubstring(target *exprpb.Expr, args []*exprpb.Expr) er
 				con.str.WriteString(strconv.FormatInt(length, 10))
 			} else {
 				// End is dynamic, start is constant
-				if err := con.visit(endExpr); err != nil {
+				start := startConst.GetInt64Value()
+				if err := con.writeIntegerArg(func() error {
+					if err := con.visit(endExpr); err != nil {
+						return err
+					}
+					con.str.WriteString(" - ")
+					con.str.WriteString(strconv.FormatInt(start, 10))
+					return nil
+				}); err != nil {
 					return err
 				}
-				con.str.WriteString(" - ")
-				start := startConst.GetInt64Value()
-				con.str.WriteString(strconv.FormatInt(start, 10))
 			}
 		} else {
 			// Start is dynamic
-			if err := con.visit(endExpr); err != nil {
+			if err := con.writeIntegerArg(func() error {
+				if err := con.visit(endExpr); err != nil {
+					return err
+				}
+				con.str.WriteString(" - (")
+				if err := con.visit(startExpr); err != nil {
+					return err
+				}
+				con.str.WriteString(")")
+				return nil
+			}); err != nil {
 				return err
 			}
-			con.str.WriteString(" - (")
-			if err := con.visit(startExpr); err != nil {
-				return err
-			}
-			con.str.WriteString(")")
 		}
 	}
 
@@ -2448,6 +2458,21 @@ func (con *converter) boundLiteralWriter() (dialect.BoundLiteralWriter, bool) {
 		return nil, false
 	}
 	return dialect.GetBoundLiteralWriter(con.dialect)
+}
+
+// writeIntegerArg writes a computed int expression for a function argument that
+// takes integer. Under typed placeholders the expression is bigint, which
+// PostgreSQL does not narrow when it resolves SUBSTRING, so it is cast.
+func (con *converter) writeIntegerArg(write func() error) error {
+	if !con.bindsLiterals() {
+		return write()
+	}
+	con.str.WriteString("(")
+	if err := write(); err != nil {
+		return err
+	}
+	con.str.WriteString(")::INTEGER")
+	return nil
 }
 
 func (con *converter) bindsLiterals() bool {
