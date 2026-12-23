@@ -41,7 +41,6 @@ func jsonVariableKeyCases() []jsonVariableKeyCase {
 		{name: "absent key matches nothing", celExpr: `metadata["no such key"] == "x"`, wantRows: 0},
 		{name: "key holding a double quote", celExpr: `metadata["say \"hi\""] == "E"`, wantRows: 1},
 		{name: "key holding a backslash", celExpr: `metadata["back\\slash"] == "F"`, wantRows: 1},
-		{name: "key holding a tab", celExpr: `metadata["tab\there"] == "G"`, wantRows: 1},
 		{name: "key starting with a JSONPath root", celExpr: `metadata["$bar"] == "H"`, wantRows: 1},
 		{name: "key that looks like a JSONPath", celExpr: `metadata["$.decoy"] == "I"`, wantRows: 1},
 		{name: "empty key", celExpr: `metadata[""] == "J"`, wantRows: 1},
@@ -61,7 +60,7 @@ func jsonVariableKeyCases() []jsonVariableKeyCase {
 // read as plain keys.
 const jsonVariableKeysSeedJSON = `{"brand":"Acme","has space":"web 01","pod-name":"web-1",` +
 	`"k8s.pod.name":"checkout-7f9c","k8s":{"pod":{"name":"nested"}},"it's":"quoted",` +
-	`"select":"all","2fa":"on","say \"hi\"":"E","back\\slash":"F","tab\there":"G",` +
+	`"select":"all","2fa":"on","say \"hi\"":"E","back\\slash":"F",` +
 	`"$bar":"H","$.decoy":"I","":"J","trail\\":"K"}`
 
 // newJSONVariableEnv declares metadata as a flat map, the shape

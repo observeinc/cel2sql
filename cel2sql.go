@@ -99,7 +99,7 @@ func WithSchemas(schemas map[string]schema.Schema) ConvertOption {
 //
 // Bracket notation is the only way to name a key that is not a CEL identifier,
 // such as context["k8s.pod.name"] or context["has space"]. With the PostgreSQL
-// dialect any such key is accepted, except one holding a NUL byte. The other
+// dialect any such key is accepted, except one holding a control character. The other
 // dialects still require the key to be a valid SQL identifier, as for a column,
 // and reject anything else with ErrInvalidFieldName: each embeds the key in a JSON
 // path with its own quoting rules, and that rendering has not been built or
@@ -2132,7 +2132,9 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 		return newConversionErrorf(errMsgInvalidOperator, "unary operator: %s", fun)
 	}
 	con.str.WriteString(operator)
-	nested := isComplexOperator(args[0])
+	// A minus always parenthesizes its operand: -(-x) written as --x would
+	// start a SQL line comment.
+	nested := isComplexOperator(args[0]) || operator == "-"
 	return con.visitMaybeNested(args[0], nested)
 }
 
