@@ -258,11 +258,14 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 // ValidateJSONKey implements dialect.JSONKeyValidator. WriteJSONFieldAccess names
 // the key directly in a ->>'key' operand, written by writeJSONKeyLiteral so it
 // cannot end the literal early under any server setting, so any key is accepted
-// except one holding a NUL byte: that byte would land in the query text, which
-// PostgreSQL refuses, and jsonb cannot store such a key in any case.
+// except one holding a control character (below 0x20, or 0x7f): a NUL byte would
+// land in the query text, which PostgreSQL refuses, and a newline would end a
+// line comment that an earlier part of the query had started.
 func (d *Dialect) ValidateJSONKey(key string) error {
-	if strings.IndexByte(key, 0) >= 0 {
-		return fmt.Errorf("JSON object key %q holds a NUL byte", key)
+	for i := 0; i < len(key); i++ {
+		if c := key[i]; c < 0x20 || c == 0x7f {
+			return fmt.Errorf("JSON object key %q holds a control character", key)
+		}
 	}
 	return nil
 }

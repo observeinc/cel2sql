@@ -188,7 +188,7 @@ func TestVisitMapComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "map with ternary operator",
 			expr:     "data.numbers.map(x, x > 0 ? x : -x)",
-			expected: "ARRAY(SELECT CASE WHEN x > 0 THEN x ELSE -x END FROM UNNEST(data.numbers) AS x)",
+			expected: "ARRAY(SELECT CASE WHEN x > 0 THEN x ELSE -(x) END FROM UNNEST(data.numbers) AS x)",
 		},
 		{
 			name:     "map with string concatenation",

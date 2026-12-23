@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Unary minus rendering and JSON key validation hardening (PostgreSQL)**
+  - A unary minus writes its operand in parentheses, so a negated negation is `-(-(x))` rather than two adjacent hyphens.
+  - A JSON variable key holding a control character (below 0x20, or 0x7f) is refused with `ErrInvalidFieldName`; before, only a NUL byte was.
+
 ### Added
 - **A JSON variable's list value as a whole expression (PostgreSQL)**
   - A `WithJSONVariables` list value that is the whole expression now converts to a `text[]` of its elements, for a caller that selects the list itself, for instance to unnest it and count each tag's values across rows. `v["k"]` and `v.k` are written `CASE WHEN jsonb_typeof(v->'k') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(v->'k')) END`, and `("k" in v ? v["k"] : [])`, as the webapp's ranked search writes a tag's values, the same way over its `CASE`. Both were conversion errors before. `v.map(k, k)`, a variable's keys, already converted to `ARRAY(SELECT k FROM jsonb_object_keys(v) AS k(k))`.
