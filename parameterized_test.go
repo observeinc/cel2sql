@@ -704,7 +704,7 @@ func TestConvertParameterized_TypedAndBoundNumbering(t *testing.T) {
 			name:       "uint above int64 is NUMERIC",
 			expr:       `u == 18446744073709551615u`,
 			wantSQL:    "u = $1::NUMERIC",
-			wantParams: []any{uint64(18446744073709551615)},
+			wantParams: []any{"18446744073709551615"},
 		},
 	}
 	for _, tt := range tests {

@@ -52,6 +52,9 @@ var boundLiteralExprs = []string{
 	`[1, 3, 5].exists(i, i == id)`,
 	`(([2, 4].exists(i, i == id)) ? 50 : 0) + 1`,
 	`[0.5, 7.5].exists(r, r == ratio)`,
+	// A uint within int64 is bound as BIGINT, a larger one as NUMERIC text.
+	`uint(id) == 3u`,
+	`uint(id) < 18446744073709551615u`,
 	// LIKE patterns: wildcards, the escape character and a quote are literal.
 	`name.startsWith("50%")`,
 	`name.startsWith("a_")`,

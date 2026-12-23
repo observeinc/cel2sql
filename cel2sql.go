@@ -2387,7 +2387,9 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			if u <= math.MaxInt64 {
 				con.writeNumericParam(u, "int")
 			} else {
-				con.writeNumericParam(u, "uint")
+				// database/sql rejects a uint64 with the high bit set, so a
+				// larger one is bound as its decimal text.
+				con.writeNumericParam(strconv.FormatUint(u, 10), "uint")
 			}
 		} else {
 			ui := strconv.FormatUint(c.GetUint64Value(), 10)
