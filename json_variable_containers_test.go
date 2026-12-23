@@ -91,7 +91,7 @@ func TestJSONVariableContainers_PostgreSQL(t *testing.T) {
 		{
 			name:    "exists over the map's keys",
 			expr:    `tags.exists(k, k.matches("^team"))`,
-			wantSQL: `EXISTS (SELECT 1 FROM jsonb_object_keys(tags) AS k(k) WHERE k ~ '^team')`,
+			wantSQL: `EXISTS (SELECT 1 FROM jsonb_object_keys(tags) AS k(k) WHERE k ~ $1)`,
 		},
 		{
 			// The webapp's ranked-search tag key test.

@@ -345,8 +345,12 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 //
 // Constants that are parameterized:
 //   - String literals: 'John' → $1
-//   - Numeric literals: 42, 3.14 → $1, $2
+//   - Numeric literals: 42, 3.14 → $1::BIGINT, $2::DOUBLE PRECISION (typed where the
+//     dialect implements dialect.BoundLiteralWriter, as PostgreSQL does; bare
+//     otherwise)
 //   - Byte literals: b"data" → $1
+//   - The pattern of startsWith, endsWith and matches, where the dialect implements
+//     dialect.BoundLiteralWriter: LIKE $1 ESCAPE ..., ~ $1
 //
 // Constants kept inline (for query plan optimization):
 //   - TRUE, FALSE (boolean constants)
@@ -953,10 +957,13 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 			return fmt.Errorf("%w: LIKE patterns cannot contain null bytes", ErrInvalidArguments)
 		}
 		// Escape special LIKE characters: %, _, \
-		escaped := escapeLikePattern(prefix)
-		con.str.WriteString("'")
-		con.str.WriteString(escaped)
-		con.str.WriteString("%'")
+		if con.bindsLiterals() {
+			con.writeParam(escapeLikeValue(prefix) + "%")
+		} else {
+			con.str.WriteString("'")
+			con.str.WriteString(escapeLikePattern(prefix))
+			con.str.WriteString("%'")
+		}
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
@@ -996,10 +1003,13 @@ func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) err
 			return fmt.Errorf("%w: LIKE patterns cannot contain null bytes", ErrInvalidArguments)
 		}
 		// Escape special LIKE characters: %, _, \
-		escaped := escapeLikePattern(suffix)
-		con.str.WriteString("'%")
-		con.str.WriteString(escaped)
-		con.str.WriteString("'")
+		if con.bindsLiterals() {
+			con.writeParam("%" + escapeLikeValue(suffix))
+		} else {
+			con.str.WriteString("'%")
+			con.str.WriteString(escapeLikePattern(suffix))
+			con.str.WriteString("'")
+		}
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
@@ -1101,10 +1111,15 @@ func (con *converter) callMatches(target *exprpb.Expr, args []*exprpb.Expr) erro
 			slog.String("dialect", string(con.dialect.Name())),
 		)
 
+		writeTarget := func() error { return con.visit(stringExpr) }
+		if b, ok := con.boundLiteralWriter(); ok {
+			return b.WriteRegexMatchParam(&con.str, writeTarget, func() error {
+				con.writeParam(convertedPattern)
+				return nil
+			}, caseInsensitive)
+		}
 		// Use dialect-specific regex match writing
-		return con.dialect.WriteRegexMatch(&con.str, func() error {
-			return con.visit(stringExpr)
-		}, convertedPattern, caseInsensitive)
+		return con.dialect.WriteRegexMatch(&con.str, writeTarget, convertedPattern, caseInsensitive)
 	}
 	// For non-literal patterns, we can't convert at compile time
 	// Visit the string, then write regex operator, then visit the pattern
@@ -1232,7 +1247,7 @@ func (con *converter) callCharAt(target *exprpb.Expr, args []*exprpb.Expr) error
 		con.str.WriteString(strconv.FormatInt(idx+1, 10))
 	} else {
 		// For dynamic index, add 1 at runtime
-		if err := con.visit(indexExpr); err != nil {
+		if err := con.writeIntegerArg(func() error { return con.visit(indexExpr) }); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
@@ -1291,7 +1306,7 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 			offset := constExpr.GetInt64Value()
 			con.str.WriteString(strconv.FormatInt(offset+1, 10))
 		} else {
-			if err := con.visit(offsetExpr); err != nil {
+			if err := con.writeIntegerArg(func() error { return con.visit(offsetExpr) }); err != nil {
 				return err
 			}
 			con.str.WriteString(" + 1")
@@ -1310,7 +1325,7 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 			offset := constExpr.GetInt64Value()
 			con.str.WriteString(strconv.FormatInt(offset+1, 10))
 		} else {
-			if err := con.visit(offsetExpr); err != nil {
+			if err := con.writeIntegerArg(func() error { return con.visit(offsetExpr) }); err != nil {
 				return err
 			}
 			con.str.WriteString(" + 1")
@@ -1448,7 +1463,7 @@ func (con *converter) callSubstring(target *exprpb.Expr, args []*exprpb.Expr) er
 		start := constExpr.GetInt64Value()
 		con.str.WriteString(strconv.FormatInt(start+1, 10))
 	} else {
-		if err := con.visit(startExpr); err != nil {
+		if err := con.writeIntegerArg(func() error { return con.visit(startExpr) }); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
@@ -1466,23 +1481,33 @@ func (con *converter) callSubstring(target *exprpb.Expr, args []*exprpb.Expr) er
 				con.str.WriteString(strconv.FormatInt(length, 10))
 			} else {
 				// End is dynamic, start is constant
-				if err := con.visit(endExpr); err != nil {
+				start := startConst.GetInt64Value()
+				if err := con.writeIntegerArg(func() error {
+					if err := con.visit(endExpr); err != nil {
+						return err
+					}
+					con.str.WriteString(" - ")
+					con.str.WriteString(strconv.FormatInt(start, 10))
+					return nil
+				}); err != nil {
 					return err
 				}
-				con.str.WriteString(" - ")
-				start := startConst.GetInt64Value()
-				con.str.WriteString(strconv.FormatInt(start, 10))
 			}
 		} else {
 			// Start is dynamic
-			if err := con.visit(endExpr); err != nil {
+			if err := con.writeIntegerArg(func() error {
+				if err := con.visit(endExpr); err != nil {
+					return err
+				}
+				con.str.WriteString(" - (")
+				if err := con.visit(startExpr); err != nil {
+					return err
+				}
+				con.str.WriteString(")")
+				return nil
+			}); err != nil {
 				return err
 			}
-			con.str.WriteString(" - (")
-			if err := con.visit(startExpr); err != nil {
-				return err
-			}
-			con.str.WriteString(")")
 		}
 	}
 
@@ -2359,27 +2384,33 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 		con.str.WriteString("NULL")
 	case *exprpb.Constant_Int64Value:
 		if con.parameterize {
-			con.paramCount++
-			con.dialect.WriteParamPlaceholder(&con.str, con.paramCount)
-			con.parameters = append(con.parameters, c.GetInt64Value())
+			con.writeNumericParam(c.GetInt64Value(), "int")
 		} else {
 			i := strconv.FormatInt(c.GetInt64Value(), 10)
 			con.str.WriteString(i)
 		}
 	case *exprpb.Constant_Uint64Value:
 		if con.parameterize {
-			con.paramCount++
-			con.dialect.WriteParamPlaceholder(&con.str, con.paramCount)
-			con.parameters = append(con.parameters, c.GetUint64Value())
+			// A uint that fits in BIGINT is cast to it, so a bigint column
+			// compared with it keeps its index; only a larger one is NUMERIC.
+			u := c.GetUint64Value()
+			if u <= math.MaxInt64 {
+				con.writeNumericParam(u, "int")
+			} else {
+				// database/sql rejects a uint64 with the high bit set, so a
+				// larger one is bound as its decimal text.
+				con.writeNumericParam(strconv.FormatUint(u, 10), "uint")
+			}
 		} else {
 			ui := strconv.FormatUint(c.GetUint64Value(), 10)
 			con.str.WriteString(ui)
 		}
 	case *exprpb.Constant_DoubleValue:
 		if con.parameterize {
-			con.paramCount++
-			con.dialect.WriteParamPlaceholder(&con.str, con.paramCount)
-			con.parameters = append(con.parameters, c.GetDoubleValue())
+			// Cast to DOUBLE PRECISION: an untyped placeholder has no type in
+			// CASE branches or ARRAY[...], so the cast is needed there. It also
+			// makes a comparison with a NUMERIC column run as double precision.
+			con.writeNumericParam(c.GetDoubleValue(), "double")
 		} else {
 			d := strconv.FormatFloat(c.GetDoubleValue(), 'g', -1, 64)
 			con.str.WriteString(d)
@@ -2418,6 +2449,55 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 		return newConversionErrorf(errMsgUnsupportedExpression, "constant type: %T", c.ConstantKind)
 	}
 	return nil
+}
+
+// boundLiteralWriter returns the dialect's BoundLiteralWriter when parameters are
+// bound, so a literal it can bind is not written into the query text.
+func (con *converter) boundLiteralWriter() (dialect.BoundLiteralWriter, bool) {
+	if !con.parameterize {
+		return nil, false
+	}
+	return dialect.GetBoundLiteralWriter(con.dialect)
+}
+
+// writeIntegerArg writes a computed int expression for a function argument that
+// takes integer. Under typed placeholders the expression is bigint, which
+// PostgreSQL does not narrow when it resolves SUBSTRING, so it is cast.
+func (con *converter) writeIntegerArg(write func() error) error {
+	if !con.bindsLiterals() {
+		return write()
+	}
+	con.str.WriteString("(")
+	if err := write(); err != nil {
+		return err
+	}
+	con.str.WriteString(")::INTEGER")
+	return nil
+}
+
+func (con *converter) bindsLiterals() bool {
+	_, ok := con.boundLiteralWriter()
+	return ok
+}
+
+// writeParam binds v and writes its placeholder.
+func (con *converter) writeParam(v any) {
+	con.paramCount++
+	con.dialect.WriteParamPlaceholder(&con.str, con.paramCount)
+	con.parameters = append(con.parameters, v)
+}
+
+// writeNumericParam binds v and writes its placeholder, typed as celTypeName
+// where the dialect binds typed literals.
+func (con *converter) writeNumericParam(v any, celTypeName string) {
+	b, ok := con.boundLiteralWriter()
+	if !ok {
+		con.writeParam(v)
+		return
+	}
+	con.paramCount++
+	b.WriteTypedParamPlaceholder(&con.str, con.paramCount, celTypeName)
+	con.parameters = append(con.parameters, v)
 }
 
 func (con *converter) visitIdent(expr *exprpb.Expr) error {

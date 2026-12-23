@@ -189,16 +189,19 @@ func isNumericType(typ *exprpb.Type) bool {
 
 // String pattern utilities
 
-// escapeLikePattern escapes special characters in a LIKE pattern
-// PostgreSQL LIKE special characters are: % (matches any sequence), _ (matches any single char), \ (escape)
+// escapeLikePattern escapes special characters in a LIKE pattern written into a
+// string literal: escapeLikeValue, then single quotes doubled.
 func escapeLikePattern(pattern string) string {
+	return strings.ReplaceAll(escapeLikeValue(pattern), `'`, `''`)
+}
+
+// escapeLikeValue escapes the LIKE special characters, % (any sequence), _ (any
+// single char) and \ (the escape), for a pattern bound as a parameter.
+func escapeLikeValue(pattern string) string {
 	// Escape backslashes first, then % and _
 	escaped := strings.ReplaceAll(pattern, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
-	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
-	// Escape single quotes by doubling them (for PostgreSQL string literals)
-	escaped = strings.ReplaceAll(escaped, `'`, `''`)
-	return escaped
+	return strings.ReplaceAll(escaped, `_`, `\_`)
 }
 
 // escapeJSONFieldName escapes single quotes in JSON field names for safe use in PostgreSQL JSON path operators

@@ -55,14 +55,14 @@ func TestWithJSONVariables_DotNotation(t *testing.T) {
 		{
 			name:     "startsWith",
 			expr:     `tags.color.startsWith("bl")`,
-			wantSQL:  `tags->>'color' LIKE 'bl%' ESCAPE E'\\'`,
-			wantArgs: nil,
+			wantSQL:  `tags->>'color' LIKE $1 ESCAPE E'\\'`,
+			wantArgs: []any{"bl%"},
 		},
 		{
 			name:     "endsWith",
 			expr:     `tags.color.endsWith("ue")`,
-			wantSQL:  `tags->>'color' LIKE '%ue' ESCAPE E'\\'`,
-			wantArgs: nil,
+			wantSQL:  `tags->>'color' LIKE $1 ESCAPE E'\\'`,
+			wantArgs: []any{"%ue"},
 		},
 		{
 			name:     "combined with flat variable",
